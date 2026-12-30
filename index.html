@@ -25,7 +25,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px;text-align:left;bord
 </section>
 <section id="reset" class="card" hidden><input id="newpass" type="password" placeholder="New password"><button id="save">Save password</button></section>
 <section id="pair" class="card" hidden>
-<p id="mycode"></p><button id="make">Create invite code</button>
+<h2>Connect your partner</h2><p>Send this code to your partner:</p><h2 id="mycode"></h2><button id="copy">Copy code</button>
+<p>Or enter the code your partner sent you:</p>
 <input id="code" placeholder="Partner's code"><button id="join">Join partner</button>
 <button id="check">Check connection</button><button class="out">Log out</button>
 </section>
@@ -88,9 +89,10 @@ async function load() {
   me = session.user.id;
   const people = ok(await db.from('profiles').select('id,name,couple_id'));
   couple = people.find(p => p.id === me)?.couple_id;
+  if (!couple) { ok(await db.rpc('create_couple')); couple = ok(await db.from('profiles').select('couple_id').eq('id', me).single()).couple_id; }
   const partner = people.find(p => p.id !== me && p.couple_id === couple);
   const c = couple && ok(await db.from('couples').select('*').eq('id', couple).single());
-  if (!partner) { show('pair'); if (c) $('mycode').textContent = 'Share this code: ' + c.code; return; }
+  if (!partner) { show('pair'); if (c) $('mycode').textContent = c.code; return; }
   show('home'); $('who').textContent = 'Connected with ' + partner.name;
   $('start').value = c.start_date || ''; days();
   channel = db.channel('chat').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: 'couple_id=eq.' + couple }, p => bubble(p.new)).subscribe();
@@ -101,7 +103,12 @@ act('in', async () => { ok(await db.auth.signInWithPassword(creds())); load(); }
 act('up', async () => { ok(await db.auth.signUp({ ...creds(), options: { data: { name: $('name').value.trim() } } })); load(); });
 act('forgot', async () => { ok(await db.auth.resetPasswordForEmail(creds().email, { redirectTo: location.href.split('#')[0] })); say('Check your email for the reset link.'); });
 act('save', async () => { ok(await db.auth.updateUser({ password: $('newpass').value })); recovering = false; say('Password saved.'); load(); });
-act('make', async () => { ok(await db.rpc('create_couple')); load(); });
+act('copy', async () => { await navigator.clipboard.writeText($('mycode').textContent); say('Code copied.'); });
+setInterval(async () => {
+  if ($('pair').hidden || document.hidden || !couple) return;
+  const { data } = await db.from('profiles').select('id').eq('couple_id', couple);
+  if (data?.length === 2 && !$('pair').hidden) load();
+}, 5000);
 act('join', async () => { ok(await db.rpc('join_couple', { p_code: $('code').value })); load(); });
 act('check', load);
 act('leave', async () => { if (confirm('Disconnect? This permanently deletes your shared chat and start date.')) { ok(await db.rpc('leave_couple')); load(); } });
